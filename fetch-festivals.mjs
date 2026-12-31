@@ -12,7 +12,18 @@ const key = raw.includes('%') ? decodeURIComponent(raw) : raw
 async function call(operation, params) {
   const url = new URL(`https://apis.data.go.kr/B551011/KorService2/${operation}`)
   url.search = new URLSearchParams({ serviceKey: key, MobileOS: 'ETC', MobileApp: 'festival', _type: 'json', ...params })
-  const res = await fetch(url)
+  let res
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(20000) })
+      if (res.status >= 500 && attempt < 3) throw new Error(`HTTP ${res.status}`)
+      break
+    } catch (err) {
+      if (attempt === 3) throw new Error(`TourAPI 연결 실패 (${operation}, 3회 시도): ${err.message}`, { cause: err })
+      console.warn(`TourAPI 연결 재시도 (${operation}, ${attempt}/3): ${err.message}`)
+      await new Promise(resolve => setTimeout(resolve, 2000 * attempt))
+    }
+  }
   const text = await res.text()
   let body
   try { body = JSON.parse(text) } catch { throw new Error(`TourAPI 응답이 JSON이 아니에요 (${operation}, HTTP ${res.status}): ${text.slice(0, 200)}`) }
